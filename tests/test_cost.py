@@ -42,3 +42,8 @@ def test_scheduled_burst_is_far_cheaper_than_always_on():
     extra = c.scheduled_burst_extra(2000, 13)
     assert round(extra["managed_instances"], 2) == round(11 * 13 * (0.1632 + 0.02448), 2)
     assert round(extra["provisioned_concurrency"], 2) == round(300 * 13 * 3600 * 0.0000033334, 2)
+
+
+def test_rest_api_tiers_by_hand():
+    assert round(c.api_gateway_rest(100e6), 2) == 350.00
+    assert round(c.api_gateway_rest(1e9), 2) == round(333 * 3.5 + 667 * 2.8, 2)

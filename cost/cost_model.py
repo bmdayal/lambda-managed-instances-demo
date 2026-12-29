@@ -110,6 +110,16 @@ def scheduled_burst_extra(rps, hours, w=Workload(0), s=Sizing()):
 BURSTS = [300, 600, 1000, 2000]
 
 
+def api_gateway_rest(requests):
+    """Same on both compute types, so it is left out of the comparison tables."""
+    total, left = 0.0, requests
+    for size, rate in P["apigw_rest_tiers"]:
+        used = left if size is None else min(left, size)
+        total += used * rate
+        left -= used
+    return total
+
+
 SCENARIOS = {
     "Lambda, on-demand": lambda w: lambda_default(w),
     "Lambda, 1-yr Compute SP": lambda w: lambda_default(w, savings_plan=True),
@@ -171,6 +181,10 @@ if __name__ == "__main__":
     print("\nFour scheduled 2,000 req/s peaks a month, 3 h each plus 15 min lead (13 h), extra cost")
     for name, cost in scheduled_burst_extra(2000, 13).items():
         print(f"  {name:28}${cost:,.2f}")
+
+    print("\nAPI Gateway REST API, monthly (same on both compute types)")
+    for v in (10e6, 100e6, 1e9):
+        print(f"  {label(v):>5}: ${api_gateway_rest(v):,.0f}")
 
     print("\nAWS pricing-page example (100M requests, 2,000 m7g.xlarge hours)")
     for title, hourly in (("as printed: $0.0457/h", 0.0457), ("3-yr Compute SP from price list", 0.0751)):

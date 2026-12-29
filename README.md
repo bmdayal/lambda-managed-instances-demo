@@ -1,6 +1,6 @@
 # Lambda (default) vs Lambda Managed Instances: a checkout risk check
 
-The same Python handler behind one HTTP API, on standard Lambda and on Lambda Managed
+The same Python handler behind one API Gateway REST API, on standard Lambda and on Lambda Managed
 Instances. Deploy it, load test it, destroy it. The scenario and data are synthetic.
 
 ![Architecture](docs/architecture.png)

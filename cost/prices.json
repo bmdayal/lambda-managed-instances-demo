@@ -10,6 +10,7 @@
   "m7g_xlarge_management": 0.02448,
   "m7g_xlarge_compute_sp_1yr_no_upfront": 0.1199,
   "m7g_xlarge_compute_sp_3yr_all_upfront": 0.0751,
+  "apigw_rest_tiers": [[333000000, 0.0000035], [667000000, 0.0000028], [19000000000, 0.00000238], [null, 0.00000151]],
   "vpc_endpoint_az_hour": 0.01,
   "vpc_endpoint_gb": 0.01
 }

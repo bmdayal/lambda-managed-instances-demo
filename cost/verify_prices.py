@@ -57,6 +57,10 @@ vpc = offer("AmazonVPC")
 check("endpoint AZ-hour", P["vpc_endpoint_az_hour"], vpc["USE1-VpcEndpoint-Hours"])
 check("endpoint per GB", P["vpc_endpoint_gb"], vpc["USE1-VpcEndpoint-Bytes"])
 
+apigw = offer("AmazonApiGateway")
+for _, rate in P["apigw_rest_tiers"]:
+    check("REST API request tier", rate, apigw["USE1-ApiGatewayRequest"])
+
 ec2 = fetch(EC2)
 found = {float(x["price"]) for region in ec2["regions"].values() for x in region.values()
          if x.get("Instance Type") == "m7g.xlarge"}

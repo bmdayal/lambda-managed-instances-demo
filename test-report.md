@@ -5,3 +5,5 @@
 - NOT RUN: AWS deploy, real load test, real DynamoDB, Python 3.13 locally. No AWS credentials on this machine.
 
 2026-12-29: added deploy/destroy/leftover scripts, auto-stop, log groups. 24 tests passed (6 of them run the scripts against a fake aws command); shellcheck and cfn-lint clean except W3002. STILL NOT DEPLOYED.
+
+2026-12-29: switched to API Gateway REST API. 25 tests passed; cfn-lint clean except W3002; prices verified. Not deployed.

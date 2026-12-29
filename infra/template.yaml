@@ -261,49 +261,36 @@ Resources:
            "FunctionScalingConfig": {"MinExecutionEnvironments": 0, "MaxExecutionEnvironments": 0}}
 
   Api:
-    Type: AWS::ApiGatewayV2::Api
+    Type: AWS::ApiGateway::RestApi
     Properties:
       Name: !Sub ${AWS::StackName}-api
-      ProtocolType: HTTP
-  Stage:
-    Type: AWS::ApiGatewayV2::Stage
-    Properties:
-      ApiId: !Ref Api
-      StageName: $default
-      AutoDeploy: true
-      DefaultRouteSettings: {ThrottlingRateLimit: !Ref ApiRateLimit, ThrottlingBurstLimit: !Ref ApiRateLimit}
+      EndpointConfiguration:
+        Types: [REGIONAL]
 
-  StandardIntegration:
-    Type: AWS::ApiGatewayV2::Integration
+  StandardResource:
+    Type: AWS::ApiGateway::Resource
     Properties:
-      ApiId: !Ref Api
-      IntegrationType: AWS_PROXY
-      IntegrationUri: !GetAtt StandardFunction.Arn
-      PayloadFormatVersion: '2.0'
-  ManagedIntegration:
-    Type: AWS::ApiGatewayV2::Integration
+      RestApiId: !Ref Api
+      ParentId: !GetAtt Api.RootResourceId
+      PathPart: standard
+  StandardOrdersResource:
+    Type: AWS::ApiGateway::Resource
     Properties:
-      ApiId: !Ref Api
-      IntegrationType: AWS_PROXY
-      IntegrationUri: !GetAtt ManagedFunction.Arn
-      PayloadFormatVersion: '2.0'
-
-  # IAM auth: the endpoints are not callable anonymously.
-  StandardRoute:
-    Type: AWS::ApiGatewayV2::Route
+      RestApiId: !Ref Api
+      ParentId: !Ref StandardResource
+      PathPart: orders
+  # IAM auth: the endpoint is not callable anonymously.
+  StandardMethod:
+    Type: AWS::ApiGateway::Method
     Properties:
-      ApiId: !Ref Api
-      RouteKey: POST /standard/orders
+      RestApiId: !Ref Api
+      ResourceId: !Ref StandardOrdersResource
+      HttpMethod: POST
       AuthorizationType: AWS_IAM
-      Target: !Sub integrations/${StandardIntegration}
-  ManagedRoute:
-    Type: AWS::ApiGatewayV2::Route
-    Properties:
-      ApiId: !Ref Api
-      RouteKey: POST /managed/orders
-      AuthorizationType: AWS_IAM
-      Target: !Sub integrations/${ManagedIntegration}
-
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${StandardFunction.Arn}/invocations
   StandardPermission:
     Type: AWS::Lambda::Permission
     Properties:
@@ -311,6 +298,30 @@ Resources:
       FunctionName: !Ref StandardFunction
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*
+  ManagedResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref Api
+      ParentId: !GetAtt Api.RootResourceId
+      PathPart: managed
+  ManagedOrdersResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref Api
+      ParentId: !Ref ManagedResource
+      PathPart: orders
+  # IAM auth: the endpoint is not callable anonymously.
+  ManagedMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref Api
+      ResourceId: !Ref ManagedOrdersResource
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ManagedFunction.Arn}/invocations
   ManagedPermission:
     Type: AWS::Lambda::Permission
     Properties:
@@ -319,10 +330,29 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*
 
+  # A REST API deployment is a snapshot. If you change methods on an existing stack,
+  # rename this resource so that a new snapshot is taken.
+  Deployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn: [StandardMethod, ManagedMethod]
+    Properties:
+      RestApiId: !Ref Api
+  Stage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref Api
+      DeploymentId: !Ref Deployment
+      StageName: demo
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          ThrottlingRateLimit: !Ref ApiRateLimit
+          ThrottlingBurstLimit: !Ref ApiRateLimit
+
 Outputs:
   ManagedFunctionName:
     Value: !Ref ManagedFunction
   ApiUrl:
-    Value: !GetAtt Api.ApiEndpoint
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}/${Stage}
   TableName:
     Value: !Ref Table
