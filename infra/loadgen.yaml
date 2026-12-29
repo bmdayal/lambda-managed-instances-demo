@@ -1,0 +1,81 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Temporary in-Region load generator. No inbound access; terminates itself.
+
+Parameters:
+  ApiArnPrefix: {Type: String, Description: "arn:...:execute-api:region:account:apiid"}
+  InstanceType: {Type: String, Default: c7g.xlarge}
+  TtlMinutes: {Type: Number, Default: 90, MinValue: 15, MaxValue: 480}
+  Ami:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties: {CidrBlock: 10.30.0.0/24, EnableDnsSupport: true, EnableDnsHostnames: true}
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties: {VpcId: !Ref Vpc, CidrBlock: 10.30.0.0/25, AvailabilityZone: !Select [0, !GetAZs ""]}
+  Gateway: {Type: AWS::EC2::InternetGateway}
+  Attach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref Gateway}
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Vpc}
+  Route:
+    Type: AWS::EC2::Route
+    DependsOn: Attach
+    Properties: {RouteTableId: !Ref RouteTable, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Gateway}
+  Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref Subnet, RouteTableId: !Ref RouteTable}
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Load generator, outbound HTTPS only
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: "sts:AssumeRole"}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: invoke-api
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: "execute-api:Invoke", Resource: !Sub "${ApiArnPrefix}/*"}
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref Role]}
+
+  Instance:
+    Type: AWS::EC2::Instance
+    DependsOn: [Route, Association]
+    Properties:
+      ImageId: !Ref Ami
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref Profile
+      InstanceInitiatedShutdownBehavior: terminate
+      MetadataOptions: {HttpTokens: required}
+      NetworkInterfaces:
+        - {DeviceIndex: "0", SubnetId: !Ref Subnet, GroupSet: [!Ref SecurityGroup], AssociatePublicIpAddress: true}
+      Tags: [{Key: Name, Value: !Ref "AWS::StackName"}]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          shutdown -h +${TtlMinutes}
+          dnf install -y python3.12 python3.12-pip
+          python3.12 -m venv /opt/load
+          /opt/load/bin/pip install boto3==1.45.9 && touch /opt/load/ready
+
+Outputs:
+  InstanceId: {Value: !Ref Instance}

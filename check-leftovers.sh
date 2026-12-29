@@ -32,6 +32,12 @@ report "capacity provider" "$(aws lambda list-capacity-providers --region "$REGI
   --query "CapacityProviders[?ends_with(CapacityProviderArn, ':$STACK-cp')].CapacityProviderArn" --output text)"
 report "VPC (and its endpoints)" "$(aws ec2 describe-vpcs --region "$REGION" \
   --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" --query 'Vpcs[].VpcId' --output text)"
+report "load generator" "$(aws ec2 describe-instances --region "$REGION" \
+  --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK-loadgen" \
+            Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down \
+  --query 'Reservations[].Instances[].InstanceId' --output text)"
+report "load generator VPC" "$(aws ec2 describe-vpcs --region "$REGION" \
+  --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK-loadgen" --query 'Vpcs[].VpcId' --output text)"
 report "log groups" "$(aws logs describe-log-groups --region "$REGION" \
   --log-group-name-prefix "/aws/lambda/$STACK-" --query 'logGroups[].logGroupName' --output text)"
 report "DynamoDB tables" "$(aws dynamodb list-tables --region "$REGION" \

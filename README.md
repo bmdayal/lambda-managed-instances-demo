@@ -5,7 +5,7 @@ Instances. Deploy it, load test it, destroy it. The scenario and data are synthe
 
 ![Architecture](docs/architecture.png)
 
-**Status:** deployed, smoke-tested, auto-stopped and destroyed once in us-east-1 (29 December 2026). Not yet load tested.
+**Status:** deployed, smoke-tested, auto-stopped and destroyed once in us-east-1 (29 December 2026). Load tested once (see `test-report.md`).
 
 ## Cost, before you start
 About **$0.59 an hour** with defaults (three m7g.xlarge instances, their management fee, and a
@@ -21,6 +21,14 @@ EventBridge Scheduler and CloudFormation resources; AWS CLI v2 (a recent version
     ./loadtest.sh managed  --rps 50 --seconds 300
     ./loadtest.sh managed  --stages 50:300,800:120,50:120 --retries 4
     ./destroy.sh                                  # asks first; then verifies
+
+`loadtest.sh` sends from your machine, so latency includes your network. To send from inside the
+Region instead, use a temporary c7g.xlarge (about $0.15 an hour, no inbound access, terminates
+itself after `TTL_MINUTES`, default 90, and is removed by `./destroy.sh`):
+
+    ./loadtest-aws.sh up
+    ./loadtest-aws.sh standard --rps 50 --seconds 300
+    ./loadtest-aws.sh managed  --stages 50:300,800:120,50:120 --processes 4
 
 Settings: `STACK` (default `risk-check`), `REGION` (default `us-east-1`, needs three
 Availability Zones and Managed Instances), `TTL_HOURS` (default 4; `0` disables auto-stop).

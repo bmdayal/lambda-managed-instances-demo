@@ -23,6 +23,9 @@ if aws cloudformation describe-stacks --region "$REGION" --stack-name "$STACK" >
     exit 1
   fi
 fi
+if aws cloudformation describe-stacks --region "$REGION" --stack-name "$STACK-loadgen" >/dev/null 2>&1; then
+  ./loadtest-aws.sh down
+fi
 if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
   aws s3 rb "s3://$BUCKET" --force --region "$REGION"
 fi

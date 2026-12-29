@@ -51,7 +51,7 @@ def test_retries_reuse_the_order_id(monkeypatch):
     Stub.count = 9   # the next request is throttled, its retry succeeds
     (report,) = load_test.run(url, [(1, 1)], region="us-east-1", retries=2)
     server.shutdown()
-    assert report["status"] == {200: 1} and report["throttled_attempts"] == 1
+    assert report["status"] == {200: 1} and report["failed_attempts"] == 1
     assert len(Stub.bodies) == 2 and Stub.bodies[0] == Stub.bodies[1]
 
 
@@ -59,3 +59,10 @@ def test_stage_parsing():
     assert load_test.parse_stages("50:300,800:120") == [(50, 300), (800, 120)]
     with pytest.raises(ValueError):
         load_test.parse_stages("50")
+
+
+def test_processes_split_the_rate_and_merge_results(monkeypatch):
+    server, url = start_stub(monkeypatch)
+    (report,) = load_test.run(url, [(40, 1)], region="us-east-1", processes=2)
+    server.shutdown()
+    assert report["sent"] == 40 and sum(report["status"].values()) == 40

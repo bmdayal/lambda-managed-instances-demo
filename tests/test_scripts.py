@@ -11,6 +11,7 @@ echo "$*" >> "$CALLS"
 case "$*" in
   "sts get-caller-identity"*) echo 111122223333 ;;
   "cloudformation wait"*) [ "$SCENARIO" != delete_fails ]; exit $? ;;
+  "ec2 describe-instances"*loadgen*) exit 0 ;;
   "ec2 describe-instances"*)
     [ "$SCENARIO" = api_error ] && exit 254
     [ "$SCENARIO" = leftover ] && printf 'i-0abc\trunning\tarn:aws:lambda:us-east-1:1:capacity-provider:risk-check-cp\n'
