@@ -9,3 +9,13 @@
 2026-12-29: switched to API Gateway REST API. 25 tests passed; cfn-lint clean except W3002; prices verified. Not deployed.
 
 2026-12-29: CI caught a lost counter update in test_concurrent_distinct_orders_same_customer. Reproduced with no app code: moto does not isolate concurrent transactions (8 of 20 rounds). The test server now serializes TransactWriteItems, as DynamoDB does (0 of 20; 8 stressed test runs passed). Real DynamoDB behaviour still untested.
+
+## First AWS deployment, 2026-12-29, us-east-1
+- deploy.sh: exit 0 in about 6 minutes; both routes 200.
+- Both routes: retry replayed, changed body 409, bad input 400, unsigned 403. No errors in logs.
+- 3 x m7g.xlarge in 3 AZs; only $LATEST.PUBLISHED on the capacity provider; scaling 3/30 applied.
+- Auto-stop (timer moved to 14:45 UTC): 0/0 by 14:47, no instances by 14:48.
+- destroy.sh: exit 0; leftover check and extra checks (volumes, ENIs, roles, APIs, schedules) clean.
+- Observed, NOT a benchmark: one standard cold start init 477 ms; managed init 746-2290 ms at deploy, before traffic;
+  managed memory utilization 13% of 4 GB with no concurrency.
+- NOT RUN: load tests, bursts, scale-to-zero, scheduled scaling command.

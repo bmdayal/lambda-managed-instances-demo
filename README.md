@@ -5,7 +5,7 @@ Instances. Deploy it, load test it, destroy it. The scenario and data are synthe
 
 ![Architecture](docs/architecture.png)
 
-**Status:** tested locally with emulators; not yet run end to end against AWS.
+**Status:** deployed, smoke-tested, auto-stopped and destroyed once in us-east-1 (29 December 2026). Not yet load tested.
 
 ## Cost, before you start
 About **$0.59 an hour** with defaults (three m7g.xlarge instances, their management fee, and a
