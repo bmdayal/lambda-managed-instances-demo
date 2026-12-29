@@ -7,7 +7,17 @@ Instances. Deploy it, load test it, destroy it. The scenario and data are synthe
 
 **Status:** deployed, smoke-tested, auto-stopped and destroyed once in us-east-1 (29 December 2026). Load tested once (see `test-report.md`).
 
-## Cost, before you start
+## When does Managed Instances cost less?
+
+![Cost at 1 billion requests a month, for 120 ms and 30 ms requests](docs/cost-comparison.png)
+
+It depends on volume and time per request. Modelled from us-east-1 list prices at 1 billion
+requests a month, on-demand, 10 ms CPU: at 120 ms per request Managed Instances costs $689
+against $1,800 (break-even about 273M requests); at 30 ms, what this demo's function measured,
+standard Lambda costs $600 against $689 (break-even about 1.6B). Put your own numbers into
+`cost/cost_model.py`. Measured load test results are in [test-report.md](test-report.md).
+
+## Cost of running the demo
 About **$0.59 an hour** with defaults (three m7g.xlarge instances, their management fee, and a
 CloudWatch Logs endpoint), plus per-request charges for load tests. us-east-1 list prices,
 December 2026. Set an AWS Budgets alert as well.
