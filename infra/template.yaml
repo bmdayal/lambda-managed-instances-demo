@@ -1,0 +1,328 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Checkout risk check on Lambda (default) and Lambda Managed Instances, side by side
+
+Parameters:
+  MinEnvironments:
+    Type: Number
+    Default: 3
+  MaxEnvironments:
+    Type: Number
+    Default: 30
+  MaxVCpus:
+    Type: Number
+    Default: 32
+    Description: Cost guard rail for the capacity provider
+
+  ApiRateLimit:
+    Type: Number
+    Default: 1000
+    Description: API Gateway throttle. Raise it above the burst you test, or it throttles first
+
+  AutoStopAt:
+    Type: String
+    Default: ''
+    Description: UTC time (yyyy-mm-ddThh:mm:ss) to shut the Managed Instances down. Empty disables it
+  LogRetentionDays:
+    Type: Number
+    Default: 7
+
+Conditions:
+  HasAutoStop: !Not [!Equals [!Ref AutoStopAt, '']]
+
+Resources:
+  # Log groups are declared so that deleting the stack also deletes the logs.
+  StandardLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-standard
+      RetentionInDays: !Ref LogRetentionDays
+  ManagedLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-managed
+      RetentionInDays: !Ref LogRetentionDays
+  CapacityLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}-capacity-provider
+      RetentionInDays: !Ref LogRetentionDays
+
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+  SubnetC:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.3.0/24
+      AvailabilityZone: !Select [2, !GetAZs '']
+
+  # No internet gateway and no NAT: instances reach AWS only through endpoints.
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  AssocA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref SubnetA, RouteTableId: !Ref RouteTable}
+  AssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref SubnetB, RouteTableId: !Ref RouteTable}
+  AssocC:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref SubnetC, RouteTableId: !Ref RouteTable}
+
+  FunctionSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Managed Instances - outbound HTTPS only
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+  EndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: HTTPS from the functions to interface endpoints
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, SourceSecurityGroupId: !Ref FunctionSecurityGroup}
+
+  DynamoDbEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.dynamodb
+      VpcEndpointType: Gateway
+      RouteTableIds: [!Ref RouteTable]
+  LogsEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub com.amazonaws.${AWS::Region}.logs
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: true
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB, !Ref SubnetC]
+      SecurityGroupIds: [!Ref EndpointSecurityGroup]
+
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: true}
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: table-access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ['dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem']
+                Resource: !GetAtt Table.Arn
+
+  # Lets Lambda launch and manage EC2 instances in your account.
+  OperatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AWSLambdaManagedEC2ResourceOperator
+
+  CapacityProvider:
+    Type: AWS::Lambda::CapacityProvider
+    DependsOn: [LogsEndpoint, DynamoDbEndpoint, AssocA, AssocB, AssocC]
+    Properties:
+      CapacityProviderName: !Sub ${AWS::StackName}-cp
+      TelemetryConfig:
+        LoggingConfig:
+          LogGroup: !Ref CapacityLogGroup
+      VpcConfig:
+        SubnetIds: [!Ref SubnetA, !Ref SubnetB, !Ref SubnetC]
+        SecurityGroupIds: [!Ref FunctionSecurityGroup]
+      PermissionsConfig:
+        CapacityProviderOperatorRoleArn: !GetAtt OperatorRole.Arn
+      InstanceRequirements:
+        Architectures: [arm64]
+        # Pinned so the cost model matches. AWS recommends letting Lambda choose.
+        AllowedInstanceTypes: [m7g.xlarge]
+      CapacityProviderScalingConfig:
+        ScalingMode: Auto
+        MaxVCpuCount: !Ref MaxVCpus
+
+  StandardFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-standard
+      LoggingConfig:
+        LogGroup: !Ref StandardLogGroup
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: app.handler
+      Code: ../src
+      Role: !GetAtt ExecutionRole.Arn
+      MemorySize: 1024
+      Timeout: 10
+      Environment:
+        Variables: {TABLE_NAME: !Ref Table}
+
+  ManagedFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub ${AWS::StackName}-managed
+      LoggingConfig:
+        LogGroup: !Ref ManagedLogGroup
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: app.handler
+      Code: ../src
+      Role: !GetAtt ExecutionRole.Arn
+      MemorySize: 4096
+      Timeout: 10
+      # Invoking the unqualified ARN runs $LATEST.PUBLISHED. A code change republishes it
+      # as a rolling update. No separate version, so only one set of environments runs.
+      PublishToLatestPublished: true
+      FunctionScalingConfig:
+        MinExecutionEnvironments: !Ref MinEnvironments
+        MaxExecutionEnvironments: !Ref MaxEnvironments
+      Environment:
+        Variables: {TABLE_NAME: !Ref Table}
+      CapacityProviderConfig:
+        LambdaManagedInstancesCapacityProviderConfig:
+          CapacityProviderArn: !GetAtt CapacityProvider.Arn
+          ExecutionEnvironmentMemoryGiBPerVCpu: 4
+          PerExecutionEnvironmentMaxConcurrency: 16
+
+  # Safety net if you forget to run destroy.sh: deactivate the function, which
+  # removes its execution environments and so its EC2 instances.
+  AutoStopRole:
+    Type: AWS::IAM::Role
+    Condition: HasAutoStop
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: scheduler.amazonaws.com}, Action: 'sts:AssumeRole'}
+      Policies:
+        - PolicyName: scale-to-nothing
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:PutFunctionScalingConfig
+                Resource: [!GetAtt ManagedFunction.Arn, !Sub '${ManagedFunction.Arn}:*']
+  AutoStopSchedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: HasAutoStop
+    Properties:
+      FlexibleTimeWindow: {Mode: 'OFF'}
+      ScheduleExpression: !Sub at(${AutoStopAt})
+      Target:
+        Arn: !Sub arn:${AWS::Partition}:scheduler:::aws-sdk:lambda:putFunctionScalingConfig
+        RoleArn: !GetAtt AutoStopRole.Arn
+        Input: !Sub >-
+          {"FunctionName": "${ManagedFunction}", "Qualifier": "$LATEST.PUBLISHED",
+           "FunctionScalingConfig": {"MinExecutionEnvironments": 0, "MaxExecutionEnvironments": 0}}
+
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub ${AWS::StackName}-api
+      ProtocolType: HTTP
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref Api
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings: {ThrottlingRateLimit: !Ref ApiRateLimit, ThrottlingBurstLimit: !Ref ApiRateLimit}
+
+  StandardIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt StandardFunction.Arn
+      PayloadFormatVersion: '2.0'
+  ManagedIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ManagedFunction.Arn
+      PayloadFormatVersion: '2.0'
+
+  # IAM auth: the endpoints are not callable anonymously.
+  StandardRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /standard/orders
+      AuthorizationType: AWS_IAM
+      Target: !Sub integrations/${StandardIntegration}
+  ManagedRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /managed/orders
+      AuthorizationType: AWS_IAM
+      Target: !Sub integrations/${ManagedIntegration}
+
+  StandardPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref StandardFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*
+  ManagedPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ManagedFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*
+
+Outputs:
+  ManagedFunctionName:
+    Value: !Ref ManagedFunction
+  ApiUrl:
+    Value: !GetAtt Api.ApiEndpoint
+  TableName:
+    Value: !Ref Table

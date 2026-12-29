@@ -1,0 +1,15 @@
+{
+  "region": "us-east-1",
+  "retrieved": "2026-12-28",
+  "request": 0.0000002,
+  "lambda_gbs_arm_tiers": [[7500000000, 0.0000133334], [11250000000, 0.0000120001], [null, 0.0000106667]],
+  "lambda_gbs_arm_csp_1yr_no_upfront": 0.0000117,
+  "pc_gbs_arm": 0.0000033334,
+  "pc_duration_gbs_arm": 0.0000077778,
+  "m7g_xlarge_on_demand": 0.1632,
+  "m7g_xlarge_management": 0.02448,
+  "m7g_xlarge_compute_sp_1yr_no_upfront": 0.1199,
+  "m7g_xlarge_compute_sp_3yr_all_upfront": 0.0751,
+  "vpc_endpoint_az_hour": 0.01,
+  "vpc_endpoint_gb": 0.01
+}
