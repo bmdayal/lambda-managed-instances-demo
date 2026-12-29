@@ -1,9 +1,11 @@
 import os
 import pathlib
 import sys
+import threading
 
 import boto3
 import pytest
+from moto.dynamodb.models import DynamoDBBackend
 from moto.server import ThreadedMotoServer
 
 SRC = str(pathlib.Path(__file__).resolve().parents[1] / "src")
@@ -18,6 +20,19 @@ os.environ.update(
     AWS_ACCESS_KEY_ID="testing",
     AWS_SECRET_ACCESS_KEY="testing",
 )
+
+# moto does not isolate concurrent transactions (they can lose counter updates);
+# DynamoDB runs them serializably. Make the emulator do the same.
+_transaction_lock = threading.Lock()
+_transact_write_items = DynamoDBBackend.transact_write_items
+
+
+def _serialized_transact_write_items(self, *args, **kwargs):
+    with _transaction_lock:
+        return _transact_write_items(self, *args, **kwargs)
+
+
+DynamoDBBackend.transact_write_items = _serialized_transact_write_items
 
 
 @pytest.fixture(scope="session")

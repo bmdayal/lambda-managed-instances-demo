@@ -7,3 +7,5 @@
 2026-12-29: added deploy/destroy/leftover scripts, auto-stop, log groups. 24 tests passed (6 of them run the scripts against a fake aws command); shellcheck and cfn-lint clean except W3002. STILL NOT DEPLOYED.
 
 2026-12-29: switched to API Gateway REST API. 25 tests passed; cfn-lint clean except W3002; prices verified. Not deployed.
+
+2026-12-29: CI caught a lost counter update in test_concurrent_distinct_orders_same_customer. Reproduced with no app code: moto does not isolate concurrent transactions (8 of 20 rounds). The test server now serializes TransactWriteItems, as DynamoDB does (0 of 20; 8 stressed test runs passed). Real DynamoDB behaviour still untested.
